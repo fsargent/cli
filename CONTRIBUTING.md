@@ -246,6 +246,14 @@ npm install <your dependency>
 
 It's best to avoid adding external dependencies. All dependency changes are reviewed by Hammerhead.
 
+## Bypassing Minimum Release Age
+
+If you are adding a recently published package (e.g., an urgent security patch) and it triggers a "minimum release age" block, you can temporarily drop the age restriction to zero for that specific install:
+
+```
+npm install <your dependency> --min-release-age=0
+```
+
 ## Adding features in beta
 
 When implementing a feature at first in beta state, consider requiring the `--experimental` flag to be set. This
