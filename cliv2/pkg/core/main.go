@@ -225,13 +225,6 @@ func runWorkflowAndProcessData(ctx context.Context, engine workflow.Engine, logg
 	return err
 }
 
-func help(_ *cobra.Command, _ []string) error {
-	helpProvided = true
-	args := utils.RemoveSimilar(os.Args[1:], "--") // remove all double dash arguments to avoid issues with the help command
-	args = append(args, "--help")
-	return defaultCmd(args)
-}
-
 func defaultCmd(args []string) error {
 	inputDirectory := cliv2.DetermineInputDirectory(args)
 	if len(inputDirectory) > 0 {
@@ -386,8 +379,7 @@ func prepareRootCommand() *cobra.Command {
 		},
 	}
 
-	// help for all commands is handled by the legacy cli
-	// TODO: discuss how to move help to extensions
+	// Help precedence: synced user-doc markdown (legacy CLI) when available; otherwise Cobra help.
 	helpCommand := cobra.Command{
 		Use:  "help",
 		RunE: help,
@@ -399,7 +391,6 @@ func prepareRootCommand() *cobra.Command {
 	rootCommand.SilenceUsage = true
 	rootCommand.FParseErrWhitelist.UnknownFlags = true
 
-	// ensure that help and usage information comes from the legacy cli instead of cobra's default help
 	rootCommand.SetHelpFunc(func(c *cobra.Command, args []string) { _ = help(c, args) })
 	rootCommand.SetHelpCommand(&helpCommand)
 	rootCommand.PersistentFlags().AddFlagSet(getGlobalFLags())
@@ -427,7 +418,7 @@ func handleError(err error) HandleError {
 		if commandError {
 			resultError = handleErrorFallbackToLegacyCLI
 		} else if flagError {
-			// handle flag errors explicitly since we need to delegate the help to the legacy CLI. This includes disabling the cobra default help/usage
+			// handle flag errors explicitly via help(): user-doc markdown when available, otherwise Cobra help
 			resultError = handleErrorShowHelp
 		}
 	}
@@ -544,6 +535,7 @@ func mainWithErrorCode(additionalExts []workflow.ExtensionInit) int {
 	rInfo := runtimeinfo.New(runtimeinfo.WithName("snyk-cli"), runtimeinfo.WithVersion(cliv2.GetFullVersion()))
 
 	rootCommand := prepareRootCommand()
+	globalRootCommand = rootCommand
 	// omit the first arg which is always `snyk`
 	_ = rootCommand.ParseFlags(os.Args[1:])
 
@@ -670,7 +662,7 @@ func mainWithErrorCode(additionalExts []workflow.ExtensionInit) int {
 		globalLogger.Printf("Using Legacy CLI to serve the command. (reason: %v)", err)
 		err = defaultCmd(os.Args[1:])
 	case handleErrorShowHelp:
-		err = help(nil, []string{})
+		err = help(resolveHelpCommand(rootCommand), []string{})
 	case handleErrorUnhandled:
 		// ignore
 	}

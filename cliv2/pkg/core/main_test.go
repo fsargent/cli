@@ -32,6 +32,7 @@ import (
 	"github.com/snyk/cli/cliv2/internal/cliv2"
 	"github.com/snyk/cli/cliv2/internal/constants"
 	clierrors "github.com/snyk/cli/cliv2/internal/errors"
+	"github.com/snyk/cli/cliv2/pkg/helpdocs"
 )
 
 func cleanup() {
@@ -762,4 +763,117 @@ func loadJsonFile(t *testing.T, filename string) []byte {
 	byteValue, err := io.ReadAll(jsonFile)
 	assert.NoError(t, err)
 	return byteValue
+}
+
+func Test_helpTargetArgs(t *testing.T) {
+	assert.Equal(t, []string{"secrets", "test"}, helpTargetArgs([]string{"secrets", "test", "--help"}))
+	assert.Equal(t, []string{"secrets", "test"}, helpTargetArgs([]string{"secrets", "test", "--bad-flag"}))
+	assert.Equal(t, []string{"help", "test"}, helpTargetArgs([]string{"help", "test"}))
+}
+
+func Test_commandSegmentsFromCobra(t *testing.T) {
+	defer cleanup()
+	globalConfiguration = configuration.New()
+	globalEngine = workflow.NewWorkFlowEngine(globalConfiguration)
+
+	fn := func(invocation workflow.InvocationContext, input []workflow.Data) ([]workflow.Data, error) {
+		return []workflow.Data{}, nil
+	}
+
+	workflowConfig := workflow.ConfigurationOptionsFromFlagset(pflag.NewFlagSet("secrets-test", pflag.ContinueOnError))
+	workflowId := workflow.NewWorkflowIdentifier("secrets test")
+	_, err := globalEngine.Register(workflowId, workflowConfig, fn)
+	require.NoError(t, err)
+	require.NoError(t, globalEngine.Init())
+
+	rootCommand := prepareRootCommand()
+	globalRootCommand = rootCommand
+	createCommandsForWorkflows(rootCommand, globalEngine)
+
+	cmd, _, err := rootCommand.Find([]string{"secrets", "test"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"secrets", "test"}, commandSegmentsFromCobra(cmd))
+}
+
+func Test_helpCommandSegments(t *testing.T) {
+	defer cleanup()
+	globalConfiguration = configuration.New()
+	globalEngine = workflow.NewWorkFlowEngine(globalConfiguration)
+
+	fn := func(invocation workflow.InvocationContext, input []workflow.Data) ([]workflow.Data, error) {
+		return []workflow.Data{}, nil
+	}
+
+	workflowConfig := workflow.ConfigurationOptionsFromFlagset(pflag.NewFlagSet("container-test", pflag.ContinueOnError))
+	workflowId := workflow.NewWorkflowIdentifier("container test")
+	_, err := globalEngine.Register(workflowId, workflowConfig, fn)
+	require.NoError(t, err)
+	require.NoError(t, globalEngine.Init())
+
+	rootCommand := prepareRootCommand()
+	globalRootCommand = rootCommand
+	createCommandsForWorkflows(rootCommand, globalEngine)
+
+	oldArgs := append([]string{}, os.Args...)
+	defer func() { os.Args = oldArgs }()
+
+	os.Args = []string{"snyk", "-h", "container"}
+	assert.Equal(t, []string{"container"}, helpCommandSegments(rootCommand, rootCommand))
+	assert.True(t, helpdocs.HasUserDoc([]string{"container"}))
+
+	os.Args = []string{"snyk", "--help=container"}
+	assert.Equal(t, []string{"container"}, helpCommandSegments(rootCommand, rootCommand))
+}
+
+func Test_resolveHelpTargetForCobra(t *testing.T) {
+	defer cleanup()
+	globalConfiguration = configuration.New()
+	globalEngine = workflow.NewWorkFlowEngine(globalConfiguration)
+
+	fn := func(invocation workflow.InvocationContext, input []workflow.Data) ([]workflow.Data, error) {
+		return []workflow.Data{}, nil
+	}
+
+	workflowConfig := workflow.ConfigurationOptionsFromFlagset(pflag.NewFlagSet("secrets-test", pflag.ContinueOnError))
+	workflowId := workflow.NewWorkflowIdentifier("secrets test")
+	_, err := globalEngine.Register(workflowId, workflowConfig, fn)
+	require.NoError(t, err)
+	require.NoError(t, globalEngine.Init())
+
+	rootCommand := prepareRootCommand()
+	globalRootCommand = rootCommand
+	createCommandsForWorkflows(rootCommand, globalEngine)
+
+	helpCmd := &cobra.Command{Use: "help"}
+	secretsTestCmd, _, err := rootCommand.Find([]string{"secrets", "test"})
+	require.NoError(t, err)
+
+	oldArgs := append([]string{}, os.Args...)
+	defer func() { os.Args = oldArgs }()
+
+	os.Args = []string{"snyk", "help", "hello"}
+	assert.Nil(t, resolveHelpTargetForCobra(helpCmd, rootCommand))
+
+	os.Args = []string{"snyk", "secrets", "test", "--help"}
+	assert.Equal(t, secretsTestCmd, resolveHelpTargetForCobra(secretsTestCmd, rootCommand))
+
+	os.Args = []string{"snyk", "help", "secrets", "test"}
+	assert.Equal(t, secretsTestCmd, resolveHelpTargetForCobra(helpCmd, rootCommand))
+}
+
+func Test_renderCobraHelp(t *testing.T) {
+	cmd := &cobra.Command{
+		Use:   "test",
+		Short: "Scan for secrets",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			return nil
+		},
+	}
+	cmd.Flags().String("org", "", "Organization ID")
+
+	output, err := renderCobraHelpToBuffer(cmd)
+	require.NoError(t, err)
+	assert.Contains(t, output, "Usage:")
+	assert.Contains(t, output, "Flags:")
+	assert.Contains(t, output, "--org")
 }
