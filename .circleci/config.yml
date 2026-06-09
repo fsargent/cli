@@ -991,9 +991,9 @@ workflows:
           install_deps_extension: windows-native-build
           dont_skip_tests: 0
           shards: 8
-          shard_calc_cmd: '$([int]$env:CIRCLE_NODE_INDEX + 1)'
+          test_shell: bash.exe
           pre_test_cmds: |
-            if (Test-Path '<< pipeline.parameters.windows_cache_dir >>/<< pipeline.parameters.windows_env_script >>') { . '<< pipeline.parameters.windows_cache_dir >>/<< pipeline.parameters.windows_env_script >>' }
+            if [ -f '<< pipeline.parameters.windows_cache_dir >>/<< pipeline.parameters.windows_bash_env_script >>' ]; then source '<< pipeline.parameters.windows_cache_dir >>/<< pipeline.parameters.windows_bash_env_script >>'; fi
 
       - sign:
           name: sign windows amd64
@@ -1682,9 +1682,9 @@ jobs:
       shards:
         type: integer
         default: 4
-      shard_calc_cmd:
+      test_shell:
         type: string
-        default: '$(expr $CIRCLE_NODE_INDEX + 1)'
+        default: '/bin/bash'
     executor: << parameters.executor >>
     parallelism: << parameters.shards >>
     environment:
@@ -1711,9 +1711,15 @@ jobs:
       - run:
           name: Running acceptance tests
           no_output_timeout: 30m
+          shell: << parameters.test_shell >>
           command: |
             << parameters.pre_test_cmds >>
-            npm run test:acceptance -- --selectProjects coreCli --shard=<< parameters.shard_calc_cmd >>/<< parameters.shards >>
+            circleci tests glob "test/jest/acceptance/**/*.spec.ts" "ts-binary-wrapper/test/acceptance/**/*.spec.ts" \
+              | tr '\\' '/' \
+              | circleci tests run \
+                  --command="xargs npx jest --maxWorkers=1 --selectProjects coreCli --reporters=jest-junit --reporters=default --" \
+                  --split-by=timings \
+                  --timings-type=file
           environment:
             TEST_SNYK_FIPS: << parameters.fips >>
             TEST_SNYK_COMMAND: << parameters.test_snyk_command >>
